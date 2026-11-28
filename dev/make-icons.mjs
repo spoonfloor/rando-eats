@@ -1,9 +1,13 @@
 // Renders design/die.svg to the PNG icons in icons/, using headless Chrome,
 // after setting its background to index.html’s --theme-color.
+// Then stamps each icon's URL in index.html and the manifest with a hash of
+// its contents (icons/x.png?v=…), so browsers fetch an icon again only when it
+// actually changed — favicons otherwise stay cached long after a reload.
 // Usage: node dev/make-icons.mjs
 // (Chrome's --screenshot can't go below its minimum window size, so this sets
 // the exact viewport through the DevTools protocol instead.)
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -74,4 +78,16 @@ try {
   chrome.kill();
   await exited;
   fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+}
+
+for (const ref of ["index.html", "manifest.webmanifest"]) {
+  const file = path.join(ROOT, ref);
+  const text = fs.readFileSync(file, "utf8");
+  const stamped = text.replace(/(["(])icons\/([\w.-]+)(?:\?v=[0-9a-f]*)?(?=[")])/g, (match, open, name) => {
+    const icon = path.join(ROOT, "icons", name);
+    if (!fs.existsSync(icon)) throw new Error(`${ref} points at missing icons/${name}`);
+    const v = crypto.createHash("sha256").update(fs.readFileSync(icon)).digest("hex").slice(0, 8);
+    return `${open}icons/${name}?v=${v}`;
+  });
+  if (stamped !== text) { fs.writeFileSync(file, stamped); console.log(`${ref}: icon URLs restamped`); }
 }
