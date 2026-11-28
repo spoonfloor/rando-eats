@@ -1,4 +1,5 @@
-// Renders design/die.svg to the PNG icons in icons/, using headless Chrome.
+// Renders design/die.svg to the PNG icons in icons/, using headless Chrome,
+// after setting its background to index.html’s --theme-color.
 // Usage: node dev/make-icons.mjs
 // (Chrome's --screenshot can't go below its minimum window size, so this sets
 // the exact viewport through the DevTools protocol instead.)
@@ -23,7 +24,20 @@ const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PORT = 9334;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-const square = fs.readFileSync(SRC, "utf8").replace(/^<\?xml[^>]*>\s*/, "");
+// index.html’s --theme-color is the one place the brand color is set; the
+// icon’s background is rewritten to match it before rendering, so die.svg is
+// an output for this value (re-exports from Illustrator get corrected here).
+const theme = fs.readFileSync(path.join(ROOT, "index.html"), "utf8").match(/--theme-color:\s*(#[0-9a-f]{3,8})\s*;/i)?.[1];
+if (!theme) throw new Error("index.html has no hex --theme-color to color the icon with");
+const svg = fs.readFileSync(SRC, "utf8");
+const bgClass = svg.match(/<rect id="bg"[^>]*\bclass="([^"]+)"/)?.[1];
+if (!bgClass) throw new Error('die.svg’s <rect id="bg"> has no class to recolor');
+const bgRule = new RegExp(`(\\.${bgClass}\\s*\\{[^}]*?fill:\\s*)[^;}\\s]+`);
+if (!bgRule.test(svg)) throw new Error(`die.svg has no fill rule for .${bgClass}`);
+const recolored = svg.replace(bgRule, `$1${theme}`);
+if (recolored !== svg) { fs.writeFileSync(SRC, recolored); console.log(`design/die.svg background → ${theme}`); }
+
+const square = recolored.replace(/^<\?xml[^>]*>\s*/, "");
 const rounded = square.replace(/<rect id="bg"/, `<rect id="bg" rx="${FAVICON_RADIUS}"`);
 if (rounded === square) throw new Error('die.svg has no <rect id="bg"> to round');
 fs.writeFileSync(path.join(ROOT, "icons/favicon.svg"), rounded);
